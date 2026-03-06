@@ -12,6 +12,7 @@ def build_vibe_profile(raw_output: dict) -> VibeProfile:
     - Clamps energy and valence to [0, 1]
     - Provides defaults for missing fields
     """
+    playlist_title = str(raw_output.get("playlist_title", "")).strip()
     summary = str(raw_output.get("summary", "")).strip() or "unknown vibe"
     moods = _normalize_list(raw_output.get("moods"))
     genres = _normalize_list(raw_output.get("genres"))
@@ -20,6 +21,7 @@ def build_vibe_profile(raw_output: dict) -> VibeProfile:
     valence = _clamp(float(raw_output.get("valence", 0.5)), 0, 1)
 
     return VibeProfile(
+        playlist_title=playlist_title,
         summary=summary,
         moods=moods,
         genres=genres,

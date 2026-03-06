@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import webbrowser
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -10,7 +11,7 @@ load_dotenv()
 
 from services.vision import analyze_image, VisionAnalysisError
 from services.vibe import build_vibe_profile
-from services.spotify import search_tracks, SpotifyAuthError
+from services.spotify import search_tracks, create_spotify_playlist, SpotifyAuthError
 from services.playlist import build_playlist
 
 
@@ -23,6 +24,11 @@ def main():
         nargs="?",
         default="sample_images/sunset.jpg",
         help="Path to image file (default: sample_images/sunset.jpg)",
+    )
+    parser.add_argument(
+        "--create",
+        action="store_true",
+        help="Create the playlist on your Spotify account (opens browser for login)",
     )
     args = parser.parse_args()
     image_path = args.image
@@ -61,6 +67,23 @@ def main():
     for i, t in enumerate(playlist["tracks"], 1):
         print(f"{i}. {t['name']} — {t['artists']}")
     print()
+
+    if args.create:
+        try:
+            url = create_spotify_playlist(playlist)
+            print(f"Playlist created on Spotify: {url}")
+            webbrowser.open(url)
+        except (SpotifyAuthError, ValueError) as e:
+            print(f"Error [Spotify Create]: {e}", file=sys.stderr)
+            return 1
+        except Exception as e:
+            print(f"Error [Spotify Create]: {e}", file=sys.stderr)
+            print(
+                "Make sure you added http://localhost:8888/callback as a "
+                "Redirect URI in your Spotify app dashboard.",
+                file=sys.stderr,
+            )
+            return 1
 
     return 0
 

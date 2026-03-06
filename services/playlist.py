@@ -5,37 +5,41 @@ from models.vibe_profile import VibeProfile
 PLAYLIST_SIZE = 20
 
 
-def _score_track(track: dict, vibe_profile: VibeProfile, position: int) -> float:
+def _score_track(track: dict, vibe_profile: VibeProfile) -> float:
     """
-    Score a track for ranking. Lower is better.
+    Score a track for ranking. Higher is better.
 
-    Uses position in search results as a proxy for relevance --
-    tracks from earlier queries (keywords, moods) that matched first
-    are scored higher. Tracks with names matching vibe keywords get a bonus.
+    Primary signal is Spotify popularity (0-100).
+    Tracks with names matching vibe keywords/moods get a bonus.
     """
-    name_lower = track.get("name", "").lower()
+    popularity = track.get("popularity", 0) or 0
+
     keyword_bonus = 0
+    name_lower = track.get("name", "").lower()
     for kw in vibe_profile.keywords[:5]:
-        if kw in name_lower:
-            keyword_bonus -= 0.3
+        if kw.lower() in name_lower:
+            keyword_bonus += 10
             break
     for mood in vibe_profile.moods[:3]:
-        if mood in name_lower:
-            keyword_bonus -= 0.2
+        if mood.lower() in name_lower:
+            keyword_bonus += 5
             break
-    return position * 0.01 + keyword_bonus
+
+    return popularity + keyword_bonus
 
 
 def _generate_title(vibe_profile: VibeProfile) -> str:
-    """Generate playlist title from vibe summary."""
+    """Use the vision model's playlist title, falling back to summary words."""
+    if vibe_profile.playlist_title:
+        return vibe_profile.playlist_title
     summary = vibe_profile.summary.strip()
     if not summary or summary == "unknown vibe":
         moods = vibe_profile.moods[:2]
         summary = " ".join(moods) if moods else "Curated Vibes"
     words = summary.split()
-    if len(words) <= 3:
+    if len(words) <= 4:
         return summary.title()
-    return " ".join(words[:3]).title()
+    return " ".join(words[:4]).title()
 
 
 def _generate_description(vibe_profile: VibeProfile) -> str:
@@ -60,10 +64,10 @@ def build_playlist(vibe_profile: VibeProfile, tracks: list) -> dict:
         }
 
     scored = [
-        (track, _score_track(track, vibe_profile, i))
-        for i, track in enumerate(tracks)
+        (track, _score_track(track, vibe_profile))
+        for track in tracks
     ]
-    scored.sort(key=lambda x: x[1])
+    scored.sort(key=lambda x: x[1], reverse=True)
     selected = [t for t, _ in scored[:PLAYLIST_SIZE]]
 
     return {

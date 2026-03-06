@@ -56,6 +56,7 @@ def _track_to_dict(track: Any) -> dict:
         "name": name,
         "artists": artist_names,
         "uri": t.get("uri"),
+        "popularity": t.get("popularity", 0),
     }
 
 
@@ -117,3 +118,64 @@ def search_tracks(vibe_profile: VibeProfile) -> list:
             continue
 
     return tracks[:TARGET_TRACK_COUNT]
+
+
+def _get_user_spotify_client():
+    """Create Spotipy client with Authorization Code flow for user-scoped actions."""
+    try:
+        from config import SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REDIRECT_URI
+    except ImportError:
+        SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID")
+        SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET")
+        SPOTIFY_REDIRECT_URI = os.getenv("SPOTIFY_REDIRECT_URI", "http://127.0.0.1:8888/callback")
+
+    if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
+        raise ValueError(
+            "SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET must be set in .env"
+        )
+
+    from spotipy import Spotify
+    from spotipy.oauth2 import SpotifyOAuth
+
+    auth = SpotifyOAuth(
+        client_id=SPOTIFY_CLIENT_ID,
+        client_secret=SPOTIFY_CLIENT_SECRET,
+        redirect_uri=SPOTIFY_REDIRECT_URI,
+        scope="playlist-modify-public",
+        show_dialog=True,
+    )
+    return Spotify(auth_manager=auth)
+
+
+def create_spotify_playlist(playlist: dict) -> str:
+    """
+    Create the playlist on the user's Spotify account.
+
+    On first run this opens a browser for Spotify login.
+    Subsequent runs reuse the cached token in .cache.
+
+    Returns the URL of the created playlist.
+    """
+    track_uris = [t["uri"] for t in playlist.get("tracks", []) if t.get("uri")]
+    if not track_uris:
+        raise ValueError("No track URIs to add — playlist is empty.")
+
+    sp = _get_user_spotify_client()
+
+    created = sp._post(
+        "me/playlists",
+        payload={
+            "name": playlist["title"],
+            "public": True,
+            "description": playlist.get("description", ""),
+        },
+    )
+    playlist_id = created["id"]
+    playlist_url = created["external_urls"]["spotify"]
+
+    sp._post(
+        f"playlists/{playlist_id}/items",
+        payload={"uris": track_uris},
+    )
+
+    return playlist_url

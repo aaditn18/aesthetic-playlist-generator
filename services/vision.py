@@ -42,12 +42,36 @@ def _get_mime_type(image_path: str) -> str:
     return mime_map.get(ext, "image/jpeg")
 
 
+MAX_RETRIES = 3
+
+REQUIRED_FIELDS = {"summary", "moods", "genres", "energy", "valence", "keywords"}
+
+
+def _parse_response(content: str) -> dict:
+    """Strip markdown fences and parse JSON. Raises ValueError on failure."""
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("```")[1]
+        if text.startswith("json"):
+            text = text[4:]
+    text = text.strip()
+
+    data = json.loads(text)
+
+    missing = REQUIRED_FIELDS - set(data.keys())
+    if missing:
+        raise ValueError(f"Missing required fields: {missing}")
+
+    return data
+
+
 def analyze_image(image_path: str) -> dict:
     """
     Sends the image to Google Gemini 2.5 Flash and returns a JSON vibe description.
 
+    Retries up to 3 times if the model returns malformed or incomplete JSON.
     Raises VisionAnalysisError if the API key is missing, the API call fails,
-    or the response cannot be parsed.
+    or all retries produce unparseable output.
     """
     try:
         from config import GEMINI_API_KEY
@@ -73,41 +97,39 @@ def analyze_image(image_path: str) -> dict:
     with open(image_path, "rb") as f:
         image_bytes = f.read()
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[
-                types.Part.from_bytes(data=image_bytes, mime_type=mime),
-                prompt,
-            ],
-        )
-    except Exception as e:
-        err_msg = str(e).lower()
-        if "429" in err_msg or "resource_exhausted" in err_msg or "quota" in err_msg:
-            raise VisionAnalysisError(
-                f"Gemini API quota exceeded: {e}. "
-                "Free tier allows 250 requests/day (resets midnight PT). "
-                "Wait or upgrade at https://ai.google.dev/pricing"
-            ) from e
-        if "401" in err_msg or "403" in err_msg or "invalid" in err_msg or "api_key" in err_msg:
-            raise VisionAnalysisError(
-                f"Gemini API key is invalid: {e}. "
-                "Check GEMINI_API_KEY in .env. "
-                "Get a free key at https://aistudio.google.com/app/apikey"
-            ) from e
-        raise VisionAnalysisError(f"Gemini API call failed: {e}") from e
+    image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime)
+    last_error = None
 
-    content = response.text.strip()
-    # Handle potential markdown code block wrapping
-    if content.startswith("```"):
-        content = content.split("```")[1]
-        if content.startswith("json"):
-            content = content[4:]
-    content = content.strip()
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=[image_part, prompt],
+            )
+        except Exception as e:
+            err_msg = str(e).lower()
+            if "429" in err_msg or "resource_exhausted" in err_msg or "quota" in err_msg:
+                raise VisionAnalysisError(
+                    f"Gemini API quota exceeded: {e}. "
+                    "Free tier allows 250 requests/day (resets midnight PT). "
+                    "Wait or upgrade at https://ai.google.dev/pricing"
+                ) from e
+            if "401" in err_msg or "403" in err_msg or "invalid" in err_msg or "api_key" in err_msg:
+                raise VisionAnalysisError(
+                    f"Gemini API key is invalid: {e}. "
+                    "Check GEMINI_API_KEY in .env. "
+                    "Get a free key at https://aistudio.google.com/app/apikey"
+                ) from e
+            raise VisionAnalysisError(f"Gemini API call failed: {e}") from e
 
-    try:
-        return json.loads(content)
-    except json.JSONDecodeError as e:
-        raise VisionAnalysisError(
-            f"Gemini returned invalid JSON: {content[:300]}. Parse error: {e}"
-        ) from e
+        try:
+            return _parse_response(response.text)
+        except (json.JSONDecodeError, ValueError) as e:
+            last_error = e
+            if attempt < MAX_RETRIES:
+                print(f"  Retry {attempt}/{MAX_RETRIES}: Gemini returned bad JSON, re-prompting...")
+
+    raise VisionAnalysisError(
+        f"Gemini returned invalid JSON after {MAX_RETRIES} attempts. "
+        f"Last error: {last_error}"
+    )

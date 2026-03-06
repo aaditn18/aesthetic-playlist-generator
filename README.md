@@ -26,7 +26,18 @@ Analyze an image's aesthetic using Google Gemini vision and generate a matching 
    - **GEMINI_API_KEY**: Free from [aistudio.google.com](https://aistudio.google.com/app/apikey) (no credit card needed, 250 requests/day)
    - **SPOTIFY_CLIENT_ID** and **SPOTIFY_CLIENT_SECRET**: From [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) (create an app)
 
-3. **Sample image**
+3. **Spotify Redirect URI (for `--create` only)**
+
+   To create playlists on your Spotify account, add a Redirect URI in your Spotify app:
+
+   1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and select your app
+   2. Click **Edit Settings**
+   3. Under **Redirect URIs**, add: `http://localhost:8888/callback`
+   4. Save
+
+   This is a one-time setup. The first time you use `--create`, your browser will open for Spotify login. After that the token is cached locally.
+
+4. **Sample image**
 
    Add an image to `sample_images/` (e.g. `sunset.jpg`) or provide any image path when running.
 
@@ -38,6 +49,9 @@ python main.py
 
 # Use a specific image
 python main.py sample_images/ocean.jpg
+
+# Create the playlist on your Spotify account
+python main.py sample_images/sunset.jpg --create
 ```
 
 ## Example Output
@@ -57,8 +71,8 @@ Description: Warm nostalgic sunset atmosphere. nostalgic calm dreamy
 
 - **vision.py**: Sends image to Google Gemini 2.5 Flash, returns JSON vibe description
 - **vibe.py**: Normalizes raw output into `VibeProfile` schema
-- **spotify.py**: Searches Spotify by genres, moods, keywords
-- **playlist.py**: Ranks tracks by audio features, selects top 20, builds final playlist
+- **spotify.py**: Searches Spotify by genres, moods, keywords; creates playlists on user accounts via OAuth
+- **playlist.py**: Ranks tracks by relevance, selects top 20, builds final playlist
 
 ## Tests
 
