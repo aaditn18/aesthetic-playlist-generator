@@ -1,0 +1,5 @@
+google-genai
+spotipy
+python-dotenv
+pydantic
+pytest
