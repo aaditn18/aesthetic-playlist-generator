@@ -1,7 +1,16 @@
+# Secrets and tokens
 .env
+.env.*
+!.env.example
+.cache
+*.token
+
+# Virtual environment
 .venv/
+venv/
+
+# Python bytecode
 __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
-.cache

@@ -68,7 +68,17 @@ def build_playlist(vibe_profile: VibeProfile, tracks: list) -> dict:
         for track in tracks
     ]
     scored.sort(key=lambda x: x[1], reverse=True)
-    selected = [t for t, _ in scored[:PLAYLIST_SIZE]]
+
+    selected = []
+    seen_names = set()
+    for track, _ in scored:
+        if len(selected) >= PLAYLIST_SIZE:
+            break
+        name_key = track.get("name", "").strip().lower()
+        if name_key in seen_names:
+            continue
+        seen_names.add(name_key)
+        selected.append(track)
 
     return {
         "title": _generate_title(vibe_profile),

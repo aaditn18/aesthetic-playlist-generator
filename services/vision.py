@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 
 
@@ -43,6 +44,9 @@ def _get_mime_type(image_path: str) -> str:
 
 
 MAX_RETRIES = 3
+RETRY_BACKOFF_SECONDS = [2, 5, 10]
+
+TRANSIENT_ERROR_MARKERS = {"503", "unavailable", "500", "internal", "overloaded", "capacity"}
 
 REQUIRED_FIELDS = {"summary", "moods", "genres", "energy", "valence", "keywords"}
 
@@ -120,6 +124,19 @@ def analyze_image(image_path: str) -> dict:
                     "Check GEMINI_API_KEY in .env. "
                     "Get a free key at https://aistudio.google.com/app/apikey"
                 ) from e
+
+            if any(marker in err_msg for marker in TRANSIENT_ERROR_MARKERS):
+                last_error = e
+                if attempt < MAX_RETRIES:
+                    wait = RETRY_BACKOFF_SECONDS[attempt - 1]
+                    print(f"  Retry {attempt}/{MAX_RETRIES}: Gemini temporarily unavailable, waiting {wait}s...")
+                    time.sleep(wait)
+                    continue
+                raise VisionAnalysisError(
+                    f"Gemini API unavailable after {MAX_RETRIES} attempts: {e}. "
+                    "The model is experiencing high demand. Try again in a few minutes."
+                ) from e
+
             raise VisionAnalysisError(f"Gemini API call failed: {e}") from e
 
         try:
